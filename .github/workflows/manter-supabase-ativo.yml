@@ -1,0 +1,50 @@
+# =====================================================================
+#  Mantém o projeto Supabase ativo (evita a pausa por inatividade)
+#  Corre sozinho 2x por semana. Não precisa de configuração.
+# =====================================================================
+name: Manter Supabase ativo
+
+on:
+  schedule:
+    - cron: "17 6 * * 1,4"   # segundas e quintas, 06:17 UTC
+    - cron: "23 6 1 * *"     # dia 1 de cada mês (mantém também o repositório ativo)
+  workflow_dispatch:          # permite correr à mão (botão "Run workflow")
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar a base de dados
+        env:
+          SUPABASE_URL: https://pmnrwbsniuzhjdvneqwg.supabase.co
+          SUPABASE_KEY: sb_publishable_cjEoAezvwsRV_0lTsELBvA_cu_Ldc7q
+        run: |
+          code=$(curl -s -o resposta.json -w "%{http_code}" \
+            "$SUPABASE_URL/rest/v1/tempos?select=id&limit=1" \
+            -H "apikey: $SUPABASE_KEY")
+          echo "Resposta do Supabase: HTTP $code"
+          cat resposta.json; echo
+          if [ "$code" != "200" ]; then
+            echo "::error::O Supabase não respondeu (HTTP $code). O projeto pode estar pausado: entra em supabase.com e carrega em 'Resume project'."
+            exit 1
+          fi
+
+  # O GitHub desliga tarefas automáticas em repositórios sem atividade há 60 dias.
+  # Uma vez por mês, grava a data da última verificação para manter o repositório ativo.
+  manter-repositorio:
+    if: github.event.schedule == '23 6 1 * *'
+    needs: ping
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Registar verificação mensal
+        run: |
+          date -u +"Última verificação automática: %Y-%m-%d %H:%M UTC" > ultima-verificacao.txt
+          git config user.name "manter-supabase"
+          git config user.email "actions@users.noreply.github.com"
+          git add ultima-verificacao.txt
+          git commit -m "Verificação mensal automática do Supabase" || echo "Sem alterações"
+          git push
